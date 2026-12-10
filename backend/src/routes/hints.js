@@ -1,19 +1,22 @@
 import { Router } from "express";
 import { createRateLimiter } from "../middleware/rateLimit.js";
-import { getQueueStatus, getSocraticHints } from "../services/gemini.js";
+import { getQueueStatus, getSocraticHints } from "../services/aiService.js";
 
 export const hintsRouter = Router();
+const SUBJECTS = ["C Programming", "HTML & CSS", "JavaScript"];
 
 hintsRouter.post("/", createRateLimiter({ windowMs: 30_000 }), async (req, res) => {
   try {
     const problemTitle = String(req.body?.problemTitle || "").trim();
     const problemStatement = String(req.body?.problemStatement || problemTitle).trim();
+    const subject = String(req.body?.subject || "").trim();
 
-    if (!problemTitle && !problemStatement) {
-      return res.status(400).json({ error: "Select or type a C programming problem first." });
+    if (!SUBJECTS.includes(subject) || (!problemTitle && !problemStatement)) {
+      return res.status(400).json({ error: "Select a subject and enter a problem statement." });
     }
 
     const hints = await getSocraticHints({
+      subject,
       problemTitle: problemTitle || problemStatement,
       problemStatement,
     });

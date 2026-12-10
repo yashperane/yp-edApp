@@ -1,18 +1,43 @@
 import mongoose from "mongoose";
 
+const completedQuestionSchema = new mongoose.Schema(
+  {
+    questionNumber: { type: Number, required: true, min: 1 },
+    questionStatement: { type: String, required: true, trim: true },
+    submittedCode: { type: String, required: true },
+    score: { type: Number, required: true, min: 0, max: 5 },
+    verifiedAt: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false }
+);
+
 const submissionSchema = new mongoose.Schema(
   {
     studentName: { type: String, required: true, trim: true },
-    rollNo: { type: Number, required: true, min: 1, max: 60, index: true },
-    problemTitle: { type: String, required: true, trim: true, index: true },
-    submittedCode: { type: String, required: true },
-    score: { type: Number, required: true, min: 0, max: 3 },
-    verifiedAt: { type: Date, default: Date.now },
+    rollNo: { type: String, required: true, trim: true, index: true },
+    subject: {
+      type: String,
+      required: true,
+      enum: ["C Programming", "HTML & CSS", "JavaScript"],
+      index: true,
+    },
+    assignmentTitle: { type: String, required: true, trim: true, index: true },
+    totalQuestions: { type: Number, required: true, min: 1, max: 100 },
     uniqueVerificationId: { type: String, required: true, unique: true, index: true },
+    securityHash: { type: String, required: true },
+    completedQuestions: {
+      type: [completedQuestionSchema],
+      required: true,
+      default: [],
+    },
   },
   { timestamps: true }
 );
 
-submissionSchema.index({ rollNo: 1, problemTitle: 1, verifiedAt: -1 });
+submissionSchema.index(
+  { studentName: 1, rollNo: 1, subject: 1, assignmentTitle: 1 },
+  { unique: true }
+);
+submissionSchema.index({ subject: 1, assignmentTitle: 1, updatedAt: -1 });
 
 export const Submission = mongoose.model("Submission", submissionSchema);

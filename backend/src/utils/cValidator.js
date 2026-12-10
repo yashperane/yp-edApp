@@ -59,3 +59,43 @@ export function validateCSubmission(code) {
 
   return { ok: true, code: raw, lineCount: lines.length };
 }
+
+export function validateSubmittedCode(subject, code) {
+  if (subject === "C Programming") {
+    return validateCSubmission(code);
+  }
+
+  const raw = String(code || "").replace(/\r\n/g, "\n").trim();
+  const lineCount = raw.split("\n").filter((line) => line.trim()).length;
+  if (!raw) {
+    return { ok: false, status: 400, message: "Paste your complete submitted code." };
+  }
+  if (raw.length > 20_000) {
+    return { ok: false, status: 400, message: "Submission is too large. Keep it under 20,000 characters." };
+  }
+
+  if (subject === "HTML & CSS") {
+    const openingHtmlTags = raw.match(/<[a-z][^>]*>/gi) || [];
+
+    if (openingHtmlTags.length < 2) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Paste valid HTML with at least two HTML elements.",
+      };
+    }
+  }
+
+  if (subject === "JavaScript") {
+    const hasJavaScript = /\b(function|const|let|var|if|for|while|return|document|console|addEventListener)\b|=>/.test(raw);
+    if (lineCount < 3 || !hasJavaScript) {
+      return {
+        ok: false,
+        status: 400,
+        message: "Paste a real JavaScript program with at least 3 non-empty lines.",
+      };
+    }
+  }
+
+  return { ok: true, code: raw, lineCount };
+}

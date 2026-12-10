@@ -5,7 +5,7 @@ export default {
     extend: {
       fontFamily: {
         sans: ["DM Sans", "Segoe UI", "sans-serif"],
-        mono: ["IBM Plex Mono", "ui-monospace", "monospace"],
+        mono: ["JetBrains Mono", "IBM Plex Mono", "ui-monospace", "monospace"],
       },
       colors: {
         ink: "#07111f",

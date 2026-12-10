@@ -12,21 +12,12 @@ adminRouter.post("/login", (_req, res) => {
 
 adminRouter.get("/submissions", async (req, res) => {
   try {
-    const rollNo = req.query.rollNo ? Number(req.query.rollNo) : null;
-    const title = String(req.query.title || "").trim();
-    const filter = {};
+    const filter = buildFilter(req.query);
+    const submissions = await Submission.find(filter).sort({ updatedAt: -1 }).lean();
+    const subjects = await Submission.distinct("subject");
+    const assignments = await Submission.distinct("assignmentTitle");
 
-    if (Number.isInteger(rollNo) && rollNo >= 1 && rollNo <= 60) {
-      filter.rollNo = rollNo;
-    }
-    if (title) {
-      filter.problemTitle = { $regex: title, $options: "i" };
-    }
-
-    const submissions = await Submission.find(filter).sort({ verifiedAt: -1 }).lean();
-    const titles = await Submission.distinct("problemTitle");
-
-    res.json({ submissions, titles });
+    res.json({ submissions, subjects, assignments });
   } catch (error) {
     res.status(500).json({ error: error.message || "Could not load submissions." });
   }
@@ -34,27 +25,29 @@ adminRouter.get("/submissions", async (req, res) => {
 
 adminRouter.get("/export.csv", async (req, res) => {
   try {
-    const rollNo = req.query.rollNo ? Number(req.query.rollNo) : null;
-    const title = String(req.query.title || "").trim();
-    const filter = {};
-
-    if (Number.isInteger(rollNo) && rollNo >= 1 && rollNo <= 60) {
-      filter.rollNo = rollNo;
-    }
-    if (title) {
-      filter.problemTitle = { $regex: title, $options: "i" };
-    }
-
-    const submissions = await Submission.find(filter).sort({ rollNo: 1, verifiedAt: -1 }).lean();
-    const header = ["uniqueVerificationId", "studentName", "rollNo", "problemTitle", "score", "verifiedAt"];
+    const submissions = await Submission.find(buildFilter(req.query))
+      .sort({ rollNo: 1, updatedAt: -1 })
+      .lean();
+    const header = [
+      "uniqueVerificationId",
+      "studentName",
+      "rollNo",
+      "subject",
+      "assignmentTitle",
+      "totalQuestions",
+      "completedQuestions",
+      "securityHash",
+    ];
     const rows = submissions.map((row) =>
       [
         csv(row.uniqueVerificationId),
         csv(row.studentName),
-        row.rollNo,
-        csv(row.problemTitle),
-        row.score,
-        csv(new Date(row.verifiedAt).toISOString()),
+        csv(row.rollNo),
+        csv(row.subject),
+        csv(row.assignmentTitle),
+        row.totalQuestions,
+        csv(row.completedQuestions.map((item) => item.questionNumber).join("|")),
+        csv(row.securityHash),
       ].join(",")
     );
 
@@ -65,6 +58,20 @@ adminRouter.get("/export.csv", async (req, res) => {
     res.status(500).json({ error: error.message || "CSV export failed." });
   }
 });
+
+function buildFilter(query) {
+  const filter = {};
+  const rollNo = String(query.rollNo || "").trim();
+  const subject = String(query.subject || "").trim();
+  const assignmentTitle = String(query.assignmentTitle || "").trim();
+
+  if (rollNo) filter.rollNo = rollNo;
+  if (subject) filter.subject = subject;
+  if (assignmentTitle) {
+    filter.assignmentTitle = { $regex: assignmentTitle, $options: "i" };
+  }
+  return filter;
+}
 
 function csv(value) {
   const text = String(value ?? "");

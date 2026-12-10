@@ -14,8 +14,16 @@ const vivaSessionSchema = new mongoose.Schema(
   {
     sessionId: { type: String, required: true, unique: true, index: true },
     studentName: { type: String, required: true },
-    rollNo: { type: Number, required: true, min: 1, max: 60 },
-    problemTitle: { type: String, required: true },
+    rollNo: { type: String, required: true, trim: true },
+    subject: {
+      type: String,
+      required: true,
+      enum: ["C Programming", "HTML & CSS", "JavaScript"],
+    },
+    assignmentTitle: { type: String, required: true },
+    totalQuestions: { type: Number, required: true, min: 1, max: 100 },
+    questionNumber: { type: Number, required: true, min: 1 },
+    questionStatement: { type: String, required: true },
     submittedCode: { type: String, required: true },
     questions: { type: [questionSchema], required: true },
     consumed: { type: Boolean, default: false },

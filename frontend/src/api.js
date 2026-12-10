@@ -32,6 +32,10 @@ export function verifyAnswers(body) {
   return request("/api/verify-answers", { method: "POST", body: JSON.stringify(body) });
 }
 
+export function fetchVerification(verificationId) {
+  return request(`/api/verify/${encodeURIComponent(verificationId)}`);
+}
+
 export function adminLogin(password) {
   return request("/api/admin/login", {
     method: "POST",
@@ -43,7 +47,8 @@ export function adminLogin(password) {
 export function fetchSubmissions(password, params = {}) {
   const query = new URLSearchParams();
   if (params.rollNo) query.set("rollNo", params.rollNo);
-  if (params.title) query.set("title", params.title);
+  if (params.subject) query.set("subject", params.subject);
+  if (params.assignmentTitle) query.set("assignmentTitle", params.assignmentTitle);
   const suffix = query.toString() ? `?${query}` : "";
   return request(`/api/admin/submissions${suffix}`, {
     headers: { "x-admin-password": password },
@@ -53,7 +58,8 @@ export function fetchSubmissions(password, params = {}) {
 export async function downloadCsv(password, params = {}) {
   const query = new URLSearchParams();
   if (params.rollNo) query.set("rollNo", params.rollNo);
-  if (params.title) query.set("title", params.title);
+  if (params.subject) query.set("subject", params.subject);
+  if (params.assignmentTitle) query.set("assignmentTitle", params.assignmentTitle);
   const response = await fetch(`${API_BASE}/api/admin/export.csv?${query.toString()}`, {
     headers: { "x-admin-password": password },
   });
