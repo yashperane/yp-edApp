@@ -13,9 +13,17 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: GEMINI_PRIMARY_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_SECONDARY_MODEL
+        value: gemini-3.8-flash
+      - key: NVIDIA_API_KEY
+        sync: false
+      - key: NVIDIA_NIM_URL
+        value: https://integrate.api.nvidia.com/v1/chat/completions
+      - key: REPORT_CARD_SECRET
+        sync: false
       - key: ADMIN_PASSWORD
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
-      - key: GEMINI_MODEL
-        value: gemini-2.5-flash-lite
