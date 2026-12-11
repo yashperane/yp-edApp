@@ -3,9 +3,15 @@ import { HintCache } from "../models/HintCache.js";
 import { normalizeTitle } from "../utils/normalize.js";
 
 const memoryHintCache = new Map();
+// Bumped when the hint payload shape changes (English-only steps): old
+// un-versioned keys (incl. empty/legacy Marathi-era payloads) are now cold.
+const HINT_CACHE_VERSION = "v3-english-only";
 const PROVIDER_TIMEOUT_MS = 25_000;
+const GEMINI_TIMEOUT_MS = 8_000;
+const NVIDIA_TIMEOUT_MS = 8_000;
 const PRIMARY_MODEL = "gemini-3.5-flash-lite";
 const SECONDARY_MODEL = "gemini-3.8-flash";
+const NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b";
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 let geminiKeyIndex = 0;
 
@@ -17,10 +23,9 @@ const hintSchema = {
       type: Type.ARRAY,
       items: {
         type: Type.OBJECT,
-        required: ["english", "marathi"],
+        required: ["english"],
         properties: {
           english: { type: Type.STRING },
-          marathi: { type: Type.STRING },
         },
       },
     },
@@ -57,7 +62,7 @@ const vivaSchema = {
   },
 };
 
-function getGeminiApiKey() {
+function getGeminiKeys() {
   const GEMINI_KEYS = [
     process.env.GEMINI_API_KEY,
     process.env.GEMINI_API_KEY_1,
@@ -68,6 +73,11 @@ function getGeminiApiKey() {
   if (!GEMINI_KEYS.length) {
     throw new Error("GEMINI_API_KEY is missing.");
   }
+  return GEMINI_KEYS;
+}
+
+function getGeminiApiKey() {
+  const GEMINI_KEYS = getGeminiKeys();
   const apiKey = GEMINI_KEYS[geminiKeyIndex % GEMINI_KEYS.length];
   geminiKeyIndex += 1;
   return apiKey;
@@ -99,10 +109,14 @@ function isSecondaryGeminiError(error) {
   return (
     status === 503 ||
     status === 429 ||
+    status === 410 ||
+    status === 404 ||
     error?.code === "AI_TIMEOUT" ||
     message.includes("timed out") ||
     message.includes("503") ||
     message.includes("429") ||
+    message.includes("410") ||
+    message.includes("404") ||
     message.includes("resource exhausted") ||
     message.includes("too many requests")
   );
@@ -123,19 +137,21 @@ function parseJsonText(text) {
   throw new Error("AI provider returned malformed JSON.");
 }
 
-async function callGemini({ model, prompt, schema, temperature, apiKey }) {
+async function callGemini({ model, prompt, schema, apiKey, timeoutMs = GEMINI_TIMEOUT_MS }) {
   const ai = getGeminiClient(apiKey);
   const response = await withTimeout(
     ai.models.generateContent({
       model,
       contents: prompt,
+      // Clean defaults only: no thinkingConfig / temperature / topP.
+      // thinkingBudget is invalid (400 INVALID_ARGUMENT) on Gemini 3.5+.
       config: {
         responseMimeType: "application/json",
         responseSchema: schema,
-        temperature,
       },
-      httpOptions: { timeout: PROVIDER_TIMEOUT_MS },
-    })
+      httpOptions: { timeout: timeoutMs },
+    }),
+    timeoutMs
   );
   const text = response?.text;
   if (!text) {
@@ -144,16 +160,11 @@ async function callGemini({ model, prompt, schema, temperature, apiKey }) {
   return parseJsonText(text);
 }
 
-async function callNvidia({ mode, prompt }) {
+async function callNvidia({ prompt }) {
   const apiKey = process.env.NVIDIA_API_KEY;
   if (!apiKey) {
     throw new Error("NVIDIA_API_KEY is missing.");
   }
-
-  const model =
-    mode === "hint"
-      ? "mistralai/mistral-large-4-1t-a52b"
-      : "mistralai/mistral-large-4-1t-a52b";
 
   const response = await withTimeout(
     fetch(process.env.NVIDIA_NIM_URL || NVIDIA_URL, {
@@ -164,7 +175,7 @@ async function callNvidia({ mode, prompt }) {
         Accept: "application/json",
       },
       body: JSON.stringify({
-        model,
+        model: NVIDIA_MODEL,
         messages: [
           {
             role: "system",
@@ -172,10 +183,10 @@ async function callNvidia({ mode, prompt }) {
           },
           { role: "user", content: prompt },
         ],
-        temperature: 0.2,
         max_tokens: 2_500,
       }),
-    })
+    }),
+    NVIDIA_TIMEOUT_MS
   );
 
   if (!response.ok) {
@@ -193,38 +204,28 @@ async function callNvidia({ mode, prompt }) {
   return parseJsonText(text);
 }
 
-async function generateJson({ mode, prompt, schema, temperature }) {
+async function generateJson({ prompt, schema }) {
+  // Fast single-hop Gemini call: pick ONE key per request via round-robin
+  // (no looping through all 5 keys, so responses stay fast). Try
+  // gemini-3.5-flash-lite (8s); on failure try gemini-3.8-flash once (8s);
+  // only then fall back to the single NVIDIA NIM model (8s).
   const apiKey = getGeminiApiKey();
-  let primaryError;
+
+  let geminiError;
   try {
-    return await callGemini({
-      model: process.env.GEMINI_PRIMARY_MODEL || PRIMARY_MODEL,
-      prompt,
-      schema,
-      temperature,
-      apiKey,
-    });
+    return await callGemini({ model: PRIMARY_MODEL, prompt, schema, apiKey });
   } catch (error) {
-    primaryError = error;
-    if (!isSecondaryGeminiError(error)) {
-      return callNvidia({ mode, prompt });
-    }
+    geminiError = error;
   }
 
   try {
-    return await callGemini({
-      model: process.env.GEMINI_SECONDARY_MODEL || SECONDARY_MODEL,
-      prompt,
-      schema,
-      temperature,
-      apiKey,
-    });
+    return await callGemini({ model: SECONDARY_MODEL, prompt, schema, apiKey });
   } catch (secondaryError) {
     try {
-      return await callNvidia({ mode, prompt });
+      return await callNvidia({ prompt });
     } catch (nvidiaError) {
       const error = new Error(
-        `AI providers unavailable. Primary: ${primaryError.message}; Secondary: ${secondaryError.message}; NVIDIA: ${nvidiaError.message}`
+        `AI providers unavailable. Gemini: ${geminiError.message}; Secondary: ${secondaryError.message}; NVIDIA: ${nvidiaError.message}`
       );
       error.status = 503;
       throw error;
@@ -232,21 +233,33 @@ async function generateJson({ mode, prompt, schema, temperature }) {
   }
 }
 
+// Normalizes any provider shape to the exact contract HintTutor.jsx renders:
+//   { logicSteps: [{ english }], conceptsNeeded: [string], edgeCases: [string] }
+// Tolerates steps returned as plain strings or under steps/hints/text keys so a
+// shape drift never silently produces blank { english: "" } rows.
 function cleanHintPayload(payload) {
-  return {
-    logicSteps: Array.isArray(payload?.logicSteps)
-      ? payload.logicSteps.slice(0, 8).map((step) => ({
-          english: String(step?.english || "").trim(),
-          marathi: String(step?.marathi || "").trim(),
-        }))
-      : [],
-    conceptsNeeded: Array.isArray(payload?.conceptsNeeded)
-      ? payload.conceptsNeeded.slice(0, 8).map(String)
-      : [],
-    edgeCases: Array.isArray(payload?.edgeCases)
-      ? payload.edgeCases.slice(0, 8).map(String)
-      : [],
-  };
+  const rawSteps = payload?.logicSteps || payload?.steps || payload?.hints || [];
+  const logicSteps = (Array.isArray(rawSteps) ? rawSteps : [])
+    .slice(0, 8)
+    .map((step) => ({
+      english: String(
+        (typeof step === "string" ? step : step?.english || step?.text || step?.step || step?.description) || ""
+      ).trim(),
+    }))
+    .filter((step) => step.english);
+
+  const rawConcepts = payload?.conceptsNeeded || payload?.concepts || [];
+  const conceptsNeeded = (Array.isArray(rawConcepts) ? rawConcepts : [])
+    .slice(0, 8)
+    .map((item) => String(item || "").trim())
+    .filter(Boolean);
+
+  const edgeCases = (Array.isArray(payload?.edgeCases) ? payload.edgeCases : [])
+    .slice(0, 8)
+    .map((item) => String(item || "").trim())
+    .filter(Boolean);
+
+  return { logicSteps, conceptsNeeded, edgeCases };
 }
 
 export async function getSocraticHints({ subject, problemTitle, problemStatement }) {
@@ -268,15 +281,21 @@ export async function getSocraticHints({ subject, problemTitle, problemStatement
     throw error;
   }
 
-  const cacheKey = `${normalizedSubject.toLowerCase()}|${normalizedTitle}`;
+  const cacheKey = `${HINT_CACHE_VERSION}|${normalizedSubject.toLowerCase()}|${normalizedTitle}`;
   if (memoryHintCache.has(cacheKey)) {
     return { ...memoryHintCache.get(cacheKey), cached: true };
   }
 
   const stored = await HintCache.findOne({ cacheKey }).lean();
   if (stored?.payload) {
-    memoryHintCache.set(cacheKey, stored.payload);
-    return { ...stored.payload, cached: true };
+    // Re-clean on read: legacy payloads (steps as strings, `steps`/`hints`
+    // keys) get normalized, and empty leftovers are discarded + regenerated.
+    const cleanStored = cleanHintPayload(stored.payload);
+    if (cleanStored.logicSteps.length) {
+      memoryHintCache.set(cacheKey, cleanStored);
+      return { ...cleanStored, cached: true };
+    }
+    await HintCache.deleteOne({ cacheKey }).catch(() => {});
   }
 
   const prompt = `You are a Socratic tutor for first-year Indian students.
@@ -289,11 +308,11 @@ STRICT GUARDRAILS:
 - Answer any legitimate programming or web-development question in ${normalizedSubject}, regardless of topic.
 - Politely refuse completely off-topic non-coding chat, such as jokes or personal questions, while preserving the JSON response format.
 - Teach thinking only. Never output complete code, code snippets, syntax, selectors, tags, or copy-pasteable solutions.
-- logicSteps: 4 to 7 short plain-language steps in English and Marathi.
+- logicSteps: 4 to 7 short plain-language steps in clear, simple, easy-to-understand English suitable for first-year Indian college students. Each step MUST be an object with a non-empty "english" string.
 - conceptsNeeded: 4 to 8 concept names only.
 - edgeCases: 3 to 6 realistic traps for this exact problem.
 - Adapt examples and terminology to ${normalizedSubject}.
-- Return JSON only matching the schema.
+- Return JSON only matching this EXACT shape (no other keys): {"logicSteps":[{"english":"step text"}],"conceptsNeeded":["concept"],"edgeCases":["trap"]}.
 `;
 
   const payload = await generateJson({
@@ -303,6 +322,14 @@ STRICT GUARDRAILS:
     temperature: 0.3,
   });
   const clean = cleanHintPayload(payload);
+
+  // Never cache an empty/blank payload — old empty responses must not be
+  // served again (memory Map or HintCache collection).
+  if (!clean.logicSteps.length) {
+    const error = new Error("AI provider returned no usable hint steps. Please try again.");
+    error.status = 502;
+    throw error;
+  }
 
   memoryHintCache.set(cacheKey, clean);
   await HintCache.findOneAndUpdate(

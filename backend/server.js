@@ -9,6 +9,9 @@ import {
   verifyAnswersHandler,
 } from "./src/routes/viva.js";
 import { adminRouter } from "./src/routes/admin.js";
+import { authRouter } from "./src/routes/auth.js";
+import { examRouter } from "./src/routes/exam.js";
+import { feedbackRouter } from "./src/routes/feedback.js";
 import { getQueueStatus } from "./src/services/aiService.js";
 
 dotenv.config({ path: new URL(".env", import.meta.url) });
@@ -31,7 +34,7 @@ app.use(
       }
       callback(new Error("Origin is not allowed by CORS."));
     },
-    methods: ["GET", "POST", "OPTIONS"],
+    methods: ["GET", "POST", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "x-admin-password"],
   })
 );
@@ -47,11 +50,14 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.use("/api/auth", authRouter);
+app.use("/api/exam", examRouter);
 app.use("/api/hints", hintsRouter);
 app.use("/api/viva", vivaRouter);
 app.post("/api/verify-answers", verifyAnswersHandler);
 app.get("/api/verify/:verificationId", publicVerifyHandler);
 app.use("/api/admin", adminRouter);
+app.use("/api/feedback", feedbackRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: `No route for ${req.method} ${req.path}` });

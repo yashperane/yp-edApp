@@ -1,11 +1,23 @@
 import mongoose from "mongoose";
 
+const violationsSchema = new mongoose.Schema(
+  {
+    tabSwitches: { type: Number, default: 0, min: 0 },
+    copyPasteAttempts: { type: Number, default: 0, min: 0 },
+    screenshotAttempts: { type: Number, default: 0, min: 0 },
+  },
+  { _id: false }
+);
+
 const completedQuestionSchema = new mongoose.Schema(
   {
     questionNumber: { type: Number, required: true, min: 1 },
     questionStatement: { type: String, required: true, trim: true },
     submittedCode: { type: String, required: true },
     score: { type: Number, required: true, min: 0, max: 5 },
+    vivaScore: { type: String, trim: true },
+    status: { type: String, trim: true, default: "Passed" },
+    violations: { type: violationsSchema, default: () => ({}) },
     verifiedAt: { type: Date, required: true, default: Date.now },
   },
   { _id: false }

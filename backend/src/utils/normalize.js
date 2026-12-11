@@ -37,6 +37,13 @@ export function createSecurityHash(record) {
       questionStatement: item.questionStatement,
       submittedCode: item.submittedCode,
       score: item.score,
+      vivaScore: item.vivaScore || `${item.score}/5`,
+      status: item.status || "Passed",
+      violations: {
+        tabSwitches: Number(item.violations?.tabSwitches ?? item.violations?.tabSwitchAttempts) || 0,
+        copyPasteAttempts: Number(item.violations?.copyPasteAttempts) || 0,
+        screenshotAttempts: Number(item.violations?.screenshotAttempts) || 0,
+      },
       verifiedAt: new Date(item.verifiedAt).toISOString(),
     }));
 
@@ -54,6 +61,21 @@ export function createSecurityHash(record) {
     .createHmac("sha256", secret)
     .update(JSON.stringify(payload))
     .digest("hex");
+}
+
+function safeViolationCount(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return 0;
+  return Math.min(100, Math.trunc(number));
+}
+
+export function normalizeViolations(rawViolations) {
+  const violations = rawViolations && typeof rawViolations === "object" ? rawViolations : {};
+  return {
+    tabSwitches: safeViolationCount(violations.tabSwitches ?? violations.tabSwitchAttempts),
+    copyPasteAttempts: safeViolationCount(violations.copyPasteAttempts),
+    screenshotAttempts: safeViolationCount(violations.screenshotAttempts),
+  };
 }
 
 export function verifySecurityHash(record) {

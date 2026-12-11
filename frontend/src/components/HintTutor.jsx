@@ -3,6 +3,7 @@ import { BookOpen, Lightbulb, ListChecks, Loader2 } from "lucide-react";
 import { fetchHints } from "../api.js";
 import { createWaterRipple } from "../uiEffects.js";
 import { HintSkeleton } from "./Skeleton.jsx";
+import SegmentedLanguageSelector from "./SegmentedLanguageSelector.jsx";
 
 const SUBJECTS = ["C Programming", "HTML & CSS", "JavaScript"];
 
@@ -34,18 +35,24 @@ export default function HintTutor() {
   return (
     <section className="grid gap-6 lg:grid-cols-[1.1fr_1.2fr]">
       <form className="card p-5 sm:p-6" onSubmit={onSubmit}>
-        <div className="mb-4 flex items-center gap-2 text-cyan-300">
+        <div className="mb-4 flex items-center gap-2 text-zinc-900">
           <Lightbulb size={18} />
-          <h2 className="text-lg font-semibold text-white">Mode 1 · Socratic Hint Tutor</h2>
+          <h2 className="text-lg font-semibold text-zinc-900">Mode 1 · Socratic Hint Tutor</h2>
         </div>
-        <p className="mb-5 text-sm leading-6 text-slate-400">
+        <p className="mb-5 text-sm leading-6 text-zinc-600">
           Describe the problem. The tutor gives thinking steps, concepts, and edge cases
           without revealing complete code.
         </p>
 
-        <SubjectPicker value={subject} onChange={setSubject} />
+        <div className="mb-5">
+          <SegmentedLanguageSelector
+            options={SUBJECTS.map((name) => ({ name }))}
+            value={subject}
+            onChange={setSubject}
+          />
+        </div>
 
-        <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-zinc-600">
           Problem statement
         </label>
         <textarea
@@ -81,31 +88,37 @@ export default function HintTutor() {
         {loading ? (
           <HintSkeleton />
         ) : !hints ? (
-          <div className="flex h-full min-h-72 flex-col items-center justify-center text-center text-slate-400">
-            <BookOpen className="mb-3 text-cyan-300" />
+          <div className="flex h-full min-h-72 flex-col items-center justify-center text-center text-zinc-600">
+            <BookOpen className="mb-3 text-zinc-900" />
             <p>Logic steps will appear here.</p>
           </div>
         ) : (
           <div className="space-y-6">
             <HintSection title="Logic steps" icon={<ListChecks size={16} />}>
               <ol className="space-y-3">
-                {hints.logicSteps.map((step, index) => (
-                  <li key={`${step.english}-${index}`} className="hint-step">
-                    <div className="flex gap-3">
-                      <span className="hint-step-number">{index + 1}</span>
-                      <div>
-                        <p className="hint-step-english">{step.english}</p>
-                        <p className="hint-step-marathi mt-2">{step.marathi}</p>
+                {(hints.logicSteps || hints.steps || hints.hints || [])
+                  .map((step) =>
+                    typeof step === "string"
+                      ? step
+                      : step?.english || step?.text || step?.step || step?.description || ""
+                  )
+                  .filter(Boolean)
+                  .map((stepText, index) => (
+                    <li key={`${stepText}-${index}`} className="hint-step">
+                      <div className="flex gap-3">
+                        <span className="hint-step-number">{index + 1}</span>
+                        <div>
+                          <p className="hint-step-english">{stepText}</p>
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  ))}
               </ol>
             </HintSection>
 
             <HintSection title="Concepts you must know">
               <div className="flex flex-wrap gap-2">
-                {hints.conceptsNeeded.map((concept) => (
+                {(hints.conceptsNeeded || hints.concepts || []).map((concept) => (
                   <span key={concept} className="concept-chip rounded-full px-3 py-1 text-xs font-semibold">
                     {concept}
                   </span>
@@ -114,8 +127,8 @@ export default function HintTutor() {
             </HintSection>
 
             <HintSection title="Edge cases">
-              <ul className="list-disc space-y-1 pl-5 text-sm text-slate-300">
-                {hints.edgeCases.map((item) => (
+              <ul className="list-disc space-y-1 pl-5 text-sm text-zinc-700">
+                {(hints.edgeCases || hints.edge_cases || []).map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
@@ -130,40 +143,11 @@ export default function HintTutor() {
 function HintSection({ title, icon, children }) {
   return (
     <section>
-      <h3 className="mb-3 flex items-center gap-2 font-semibold text-white">
-        {icon ? <span className="text-cyan-300">{icon}</span> : null}
+      <h3 className="mb-3 flex items-center gap-2 font-semibold text-zinc-900">
+        {icon ? <span className="text-zinc-900">{icon}</span> : null}
         {title}
       </h3>
       {children}
     </section>
-  );
-}
-
-function SubjectPicker({ value, onChange }) {
-  const subjects = [
-    { name: "C Programming", logo: "C", className: "c" },
-    { name: "HTML & CSS", logo: "</>", className: "html" },
-    { name: "JavaScript", logo: "JS", className: "js" },
-  ];
-
-  return (
-    <div className="mb-5">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-        Subject
-      </p>
-      <div className="subject-grid">
-        {subjects.map((subject) => (
-          <button
-            key={subject.name}
-            type="button"
-            className={`subject-card ${value === subject.name ? "active" : ""}`}
-            onClick={() => onChange(subject.name)}
-          >
-            <span className={`subject-logo ${subject.className}`}>{subject.logo}</span>
-            <span className="font-semibold">{subject.name}</span>
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }

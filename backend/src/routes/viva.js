@@ -12,6 +12,7 @@ import { validateSubmittedCode } from "../utils/cValidator.js";
 import {
   createSecurityHash,
   generateVerificationId,
+  normalizeViolations,
   sanitizeStudentName,
   verifySecurityHash,
 } from "../utils/normalize.js";
@@ -107,6 +108,7 @@ export async function verifyAnswersHandler(req, res) {
   try {
     const sessionId = String(req.body?.sessionId || "").trim();
     const answers = Array.isArray(req.body?.answers) ? req.body.answers : [];
+    const violations = normalizeViolations(req.body?.violations || req.body?.integrityLog);
 
     if (!sessionId) {
       return res.status(400).json({ error: "Missing viva session. Generate questions again." });
@@ -186,6 +188,9 @@ export async function verifyAnswersHandler(req, res) {
         questionStatement: session.questionStatement,
         submittedCode: session.submittedCode,
         score,
+        vivaScore: `${score}/5`,
+        status: "Passed",
+        violations,
         verifiedAt: new Date(),
       });
     }
