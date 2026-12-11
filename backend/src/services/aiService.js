@@ -7,6 +7,7 @@ const PROVIDER_TIMEOUT_MS = 25_000;
 const PRIMARY_MODEL = "gemini-3.5-flash-lite";
 const SECONDARY_MODEL = "gemini-3.8-flash";
 const NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+let geminiKeyIndex = 0;
 
 const hintSchema = {
   type: Type.OBJECT,
@@ -56,8 +57,23 @@ const vivaSchema = {
   },
 };
 
-function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getGeminiApiKey() {
+  const GEMINI_KEYS = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_1,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_3,
+    process.env.GEMINI_API_KEY_4,
+  ].filter(Boolean);
+  if (!GEMINI_KEYS.length) {
+    throw new Error("GEMINI_API_KEY is missing.");
+  }
+  const apiKey = GEMINI_KEYS[geminiKeyIndex % GEMINI_KEYS.length];
+  geminiKeyIndex += 1;
+  return apiKey;
+}
+
+function getGeminiClient(apiKey) {
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is missing.");
   }
@@ -107,8 +123,8 @@ function parseJsonText(text) {
   throw new Error("AI provider returned malformed JSON.");
 }
 
-async function callGemini({ model, prompt, schema, temperature }) {
-  const ai = getGeminiClient();
+async function callGemini({ model, prompt, schema, temperature, apiKey }) {
+  const ai = getGeminiClient(apiKey);
   const response = await withTimeout(
     ai.models.generateContent({
       model,
@@ -178,6 +194,7 @@ async function callNvidia({ mode, prompt }) {
 }
 
 async function generateJson({ mode, prompt, schema, temperature }) {
+  const apiKey = getGeminiApiKey();
   let primaryError;
   try {
     return await callGemini({
@@ -185,6 +202,7 @@ async function generateJson({ mode, prompt, schema, temperature }) {
       prompt,
       schema,
       temperature,
+      apiKey,
     });
   } catch (error) {
     primaryError = error;
@@ -199,6 +217,7 @@ async function generateJson({ mode, prompt, schema, temperature }) {
       prompt,
       schema,
       temperature,
+      apiKey,
     });
   } catch (secondaryError) {
     try {
@@ -239,6 +258,16 @@ export async function getSocraticHints({ subject, problemTitle, problemStatement
     throw error;
   }
 
+  const casualInput = String(problemStatement || problemTitle || "").trim().toLowerCase();
+  const casualInputs = ["hi", "hello", "hey", "kay kartoy", "test", "asdf"];
+  if (casualInput.length < 6 || casualInputs.includes(casualInput)) {
+    const error = new Error(
+      "Please enter a valid programming problem statement to get step-by-step logic."
+    );
+    error.status = 400;
+    throw error;
+  }
+
   const cacheKey = `${normalizedSubject.toLowerCase()}|${normalizedTitle}`;
   if (memoryHintCache.has(cacheKey)) {
     return { ...memoryHintCache.get(cacheKey), cached: true };
@@ -257,6 +286,8 @@ Problem title: ${problemTitle}
 Problem statement: ${problemStatement || problemTitle}
 
 STRICT GUARDRAILS:
+- Answer any legitimate programming or web-development question in ${normalizedSubject}, regardless of topic.
+- Politely refuse completely off-topic non-coding chat, such as jokes or personal questions, while preserving the JSON response format.
 - Teach thinking only. Never output complete code, code snippets, syntax, selectors, tags, or copy-pasteable solutions.
 - logicSteps: 4 to 7 short plain-language steps in English and Marathi.
 - conceptsNeeded: 4 to 8 concept names only.
