@@ -735,7 +735,17 @@ function codePlaceholder(subject) {
   return "#include <stdio.h>\nint main() {\n    /* Type your C code here */\n    return 0;\n}";
 }
 
+// AI-outage fallback marker (see POST /submit): when every answer carries
+// this feedback, evaluation is pending — show a calm badge, not a 0 score.
+const PENDING_EVALUATION_FEEDBACK = "Submitted successfully. AI evaluation pending.";
+
+function isPendingEvaluation(answers) {
+  const list = answers || [];
+  return list.length > 0 && list.every((a) => String(a?.feedback || "").trim() === PENDING_EVALUATION_FEEDBACK);
+}
+
 function ExamReportDocument({ reportId, studentName, rollNo, teacherName, subject, roomCode, roomTitle, status, total, maxTotal, integrityLog, clean, answers }) {
+  const pendingEvaluation = isPendingEvaluation(answers);
   return (
     <div id={reportId} className="bg-white p-6 text-zinc-900">
       <div className="border-b border-zinc-300 pb-3">
@@ -750,9 +760,16 @@ function ExamReportDocument({ reportId, studentName, rollNo, teacherName, subjec
         <div><dt className="text-[11px] uppercase tracking-wide text-zinc-600">Room Code</dt><dd className="mt-0.5 font-mono font-semibold">{roomCode || "—"}</dd></div>
         <div><dt className="text-[11px] uppercase tracking-wide text-zinc-600">Room Title</dt><dd className="mt-0.5 font-semibold">{roomTitle || "—"}</dd></div>
         <div><dt className="text-[11px] uppercase tracking-wide text-zinc-600">Status</dt><dd className="mt-0.5 font-semibold">{status || "—"}</dd></div>
-        <div><dt className="text-[11px] uppercase tracking-wide text-zinc-600">Total Score</dt><dd className="mt-0.5 font-semibold">{total} / {maxTotal}</dd></div>
+        <div><dt className="text-[11px] uppercase tracking-wide text-zinc-600">Total Score</dt><dd className="mt-0.5 font-semibold">{pendingEvaluation ? "Pending AI Evaluation" : `${total} / ${maxTotal}`}</dd></div>
       </dl>
-      <p className="mt-5 text-center text-4xl font-bold">{total} <span className="text-base font-normal text-zinc-600">/ {maxTotal}</span></p>
+      {pendingEvaluation ? (
+        <p className="mt-5 text-center">
+          <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-4 py-1.5 text-sm font-bold text-amber-800">Pending AI Evaluation</span>
+          <span className="mt-2 block text-xs text-zinc-500">Your answers were submitted successfully. Scores will appear once AI evaluation is back online.</span>
+        </p>
+      ) : (
+        <p className="mt-5 text-center text-4xl font-bold">{total} <span className="text-base font-normal text-zinc-600">/ {maxTotal}</span></p>
+      )}
       <div className="mt-4 border-t border-zinc-300 pt-3">
         <p className="text-[11px] uppercase tracking-wide text-zinc-600">Proctoring Integrity Log</p>
         <span className={`mt-2 inline-flex rounded-full border px-3 py-1 text-xs font-bold ${clean ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
@@ -973,6 +990,7 @@ function ResultSummary({ result, room, user, tabSwitches, copyPasteAttempts, scr
   const integrityLog = formatIntegrityLine(violations);
   const status = result.status || submission.status || "submitted";
   const clean = finalTabSwitches === 0 && finalCopyPaste === 0 && finalScreenshots === 0;
+  const pendingEvaluation = isPendingEvaluation(answers);
   const studentName = submission.studentName || user?.name || "";
   const rollNo = submission.rollNo || user?.rollNo || "";
   const roomTitle = reportRoom.title || submission.roomCode || result.roomCode || "";
@@ -1021,6 +1039,12 @@ function ResultSummary({ result, room, user, tabSwitches, copyPasteAttempts, scr
         <h2 className="text-lg font-semibold text-zinc-900">Exam submitted</h2>
         <p className="mt-1 text-sm text-zinc-600">{roomTitle} · {status}</p>
         <span className={`mx-auto mt-4 inline-flex rounded-full border px-3 py-1 text-xs font-semibold ${clean ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-red-200 bg-red-50 text-red-700"}`}>Integrity: {integrityLog}</span>
+        {pendingEvaluation ? (
+          <p className="mt-3">
+            <span className="inline-flex rounded-full border border-amber-300 bg-amber-50 px-4 py-1.5 text-sm font-bold text-amber-800">Pending AI Evaluation</span>
+            <span className="mt-2 block text-sm leading-6 text-zinc-600">Your answers were submitted successfully. Scores will appear once AI evaluation is back online — no need to resubmit.</span>
+          </p>
+        ) : null}
       </div>
     </section>
   );

@@ -344,15 +344,29 @@ examRouter.post("/submit", ...studentOnly, async (req, res) => {
 
     // One batch AI call for the whole exam (skipped entirely when every
     // answer is empty — gradeFullExamBatch returns 0s without calling).
-    const batchResults = await gradeFullExamBatch({
-      subject: room.subject,
-      answers: questions.map((question) => ({
+    // Safe fallback: if every AI provider fails/times out, never fail the
+    // submit — store the student's code with a "pending" evaluation marker
+    // and return HTTP 200 exactly like a normal graded submit.
+    const PENDING_FEEDBACK = "Submitted successfully. AI evaluation pending.";
+    let batchResults;
+    try {
+      batchResults = await gradeFullExamBatch({
+        subject: room.subject,
+        answers: questions.map((question) => ({
+          questionNumber: question.questionNumber,
+          prompt: question.prompt,
+          maxMarks: question.maxMarks ?? 10,
+          studentCode: answerByNumber.get(question.questionNumber) || "",
+        })),
+      });
+    } catch (aiErr) {
+      console.error("AI grading failed — saving submission as pending evaluation:", aiErr?.message || aiErr);
+      batchResults = questions.map((question) => ({
         questionNumber: question.questionNumber,
-        prompt: question.prompt,
-        maxMarks: question.maxMarks ?? 10,
-        studentCode: answerByNumber.get(question.questionNumber) || "",
-      })),
-    });
+        score: 0,
+        feedback: PENDING_FEEDBACK,
+      }));
+    }
     const resultByNumber = new Map(batchResults.map((row) => [row.questionNumber, row]));
 
     let totalScore = 0;
